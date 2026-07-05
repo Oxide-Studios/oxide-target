@@ -1,0 +1,33 @@
+/* Literal-hex defaults only — FiveM's CEF handles color-mix() unreliably, so every
+   derived shade is precomputed here and recomputed in JS by setTheme.ts at runtime. */
+:root {
+  --green: #36ff9f;
+  --green-hover: #2bcc7f;
+  --green-opacity-20: #36ff9f33;
+  --green-opacity-30: #36ff9f4d;
+  --green-opacity-40: #36ff9f66;
+  --green-opacity-60: #36ff9f99;
+  --green-tint: #142e24;
+  --green-text: #04231a;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  user-select: none;
+  background: transparent;
+  font-family: "Inter Variable", sans-serif;
+}
+
+#root {
+  height: 100%;
+  width: 100%;
+}
+
+* {
+  box-sizing: border-box;
+}

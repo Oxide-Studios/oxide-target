@@ -1,0 +1,17 @@
+{
+  "toggle_front_driver_door": "Åpne/lukke førerdør",
+  "toggle_front_passenger_door": "Åpne/lukke passasjerdør",
+  "toggle_rear_driver_door": "Åpne/lukke venstre bakdør",
+  "toggle_rear_passenger_door": "Åpne/lukke høyre bakdør",
+  "toggle_hood": "Åpne/lukke panser",
+  "toggle_trunk": "Åpne/lukke bagasjerom",
+  "toggle_targeting": "Sikt",
+  "go_back": "Tilbake",
+  "open_settings": "Åpne målinnstillinger",
+  "settings_title": "Målinnstillinger",
+  "settings_mode": "Målmodus",
+  "mode_modern": "Moderne",
+  "mode_modern_desc": "Ringer på nærliggende mål + samhandle med E.",
+  "mode_old": "Gammel",
+  "mode_old_desc": "Øye med ALT, se på målet, venstreklikk for meny."
+}
