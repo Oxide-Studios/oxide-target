@@ -55,31 +55,69 @@ function player.hasPlayerGotGroup(filter)
     return true
 end
 
+-- Checked in order; the first installed framework wins.
+local frameworks = {
+    { export = 'ox_core.GetPlayer',           module = 'client.framework.ox' },
+    { export = 'es_extended.getSharedObject', module = 'client.framework.esx' },
+    { export = 'qb-core.GetCoreObject',       module = 'client.framework.qb' },
+    { export = 'qbx_core.HasGroup',           module = 'client.framework.qbx' },
+    { export = 'ND_Core.getPlayer',           module = 'client.framework.nd' },
+}
+
+local inventoryLoaded = false
+
+---@return boolean loaded
+local function loadInventory()
+    if inventoryLoaded then return true end
+    if not shared.hasExport('ox_inventory.Items') then return false end
+
+    inventoryLoaded = true
+
+    setmetatable(playerItems, {
+        __index = function(self, index)
+            self[index] = exports.ox_inventory:Search('count', index) or 0
+            return self[index]
+        end
+    })
+
+    AddEventHandler('ox_inventory:itemCount', function(name, count)
+        playerItems[name] = count
+    end)
+
+    return true
+end
+
+---@return boolean loaded
+local function loadFramework()
+    for i = 1, #frameworks do
+        local framework = frameworks[i]
+
+        if shared.hasExport(framework.export) then
+            require(framework.module)
+            return true
+        end
+    end
+
+    return false
+end
+
 SetTimeout(0, function()
-    if shared.hasExport('ox_inventory.Items') then
-        setmetatable(playerItems, {
-            __index = function(self, index)
-                self[index] = exports.ox_inventory:Search('count', index) or 0
-                return self[index]
-            end
-        })
+    -- Inventory first: the framework modules read whether ox_inventory is present to
+    -- decide which item source they own.
+    loadInventory()
 
-        AddEventHandler('ox_inventory:itemCount', function(name, count)
-            playerItems[name] = count
-        end)
-    end
+    if loadFramework() then return end
 
-    if shared.hasExport('ox_core.GetPlayer') then
-        require 'client.framework.ox'
-    elseif shared.hasExport('es_extended.getSharedObject') then
-        require 'client.framework.esx'
-    elseif shared.hasExport('qb-core.GetCoreObject') then
-        require 'client.framework.qb'
-    elseif shared.hasExport('qbx_core.HasGroup') then
-        require 'client.framework.qbx'
-    elseif shared.hasExport('ND_Core.getPlayer') then
-        require 'client.framework.nd'
-    end
+    -- The framework can start after this resource (targeting starts early to claim the
+    -- ox_target/qb-target exports). Giving up here would leave the permissive stub in
+    -- place, showing every group-gated option to every player for the whole session.
+    local handler
+
+    handler = AddEventHandler('onClientResourceStart', function()
+        loadInventory()
+
+        if loadFramework() then RemoveEventHandler(handler) end
+    end)
 end)
 
 return player

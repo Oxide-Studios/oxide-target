@@ -42,21 +42,36 @@ end
 ---@param parameters table { options: table[], distance?: number } | table[]
 ---@return table
 local function convert(parameters)
+    if type(parameters) ~= 'table' then return {} end
+
     local distance = parameters.distance
     local options = parameters.options or parameters
 
-    -- People may pass options as a hashmap (or mixed, even).
-    for k, v in pairs(options) do
-        if type(k) ~= 'number' then
-            table.insert(options, v)
+    -- People may pass options as a hashmap (or mixed, even). Collect the string keys
+    -- first and fold them afterwards: appending to a table while pairs() walks it is
+    -- undefined in Lua and throws "invalid key to 'next'".
+    local named = {}
+
+    for key in pairs(options) do
+        if type(key) ~= 'number' then
+            named[#named + 1] = key
         end
     end
 
-    for id, v in pairs(options) do
-        if type(id) ~= 'number' then
-            options[id] = nil
-            goto continue
+    for i = 1, #named do
+        local key = named[i]
+        local value = options[key]
+        options[key] = nil
+
+        -- A mixed table carries stray scalars (a stray `distance`, say) that are not
+        -- options; only fold real option tables in.
+        if type(value) == 'table' then
+            options[#options + 1] = value
         end
+    end
+
+    for i = 1, #options do
+        local v = options[i]
 
         v.onSelect = v.action
         v.distance = v.distance or v.drawDistance or distance
@@ -87,14 +102,16 @@ local function convert(parameters)
         v.successDrawColor = nil
         -- qb-target action callbacks receive the entity (not a data table).
         v.qtarget = true
-
-        ::continue::
     end
 
     return options
 end
 
+-- The qb-target zone exports treat their `options` table as optional; callers that omit
+-- it must not crash the registering resource.
 exportHandler('AddCircleZone', function(name, center, radius, options, targetoptions)
+    options = options or {}
+
     return api.addSphereZone({
         name = name,
         coords = center,
@@ -105,6 +122,8 @@ exportHandler('AddCircleZone', function(name, center, radius, options, targetopt
 end)
 
 exportHandler('AddBoxZone', function(name, center, length, width, options, targetoptions)
+    options = options or {}
+
     local z = center.z
 
     if not options.minZ then options.minZ = -100 end
@@ -127,12 +146,18 @@ exportHandler('AddBoxZone', function(name, center, length, width, options, targe
 end)
 
 exportHandler('AddPolyZone', function(name, points, options, targetoptions)
+    options = options or {}
+
+    -- Same fallback height as AddBoxZone: qb-target polys without minZ/maxZ are
+    -- effectively unbounded vertically.
+    local minZ = options.minZ or -100
+    local maxZ = options.maxZ or 800
     local newPoints = table.create(#points, 0)
-    local thickness = math.abs(options.maxZ - options.minZ)
+    local thickness = math.abs(maxZ - minZ)
 
     for i = 1, #points do
         local point = points[i]
-        newPoints[i] = vec3(point.x, point.y, options.maxZ - (thickness / 2))
+        newPoints[i] = vec3(point.x, point.y, maxZ - (thickness / 2))
     end
 
     return api.addPolyZone({
@@ -260,7 +285,9 @@ exportHandler('RemoveGlobalTypeOptions', function(_type, labels)
 end)
 
 exportHandler('AllowTargeting', function(allow)
-    api.disableTargeting(not allow)
+    -- Pass the caller through: inside this shim the hold would otherwise be recorded
+    -- against oxide-target itself, and one caller could release another's.
+    api.disableTargeting(not allow, GetInvokingResource())
 end)
 
 exportHandler('RaycastCamera', function(flag)

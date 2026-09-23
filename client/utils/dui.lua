@@ -33,9 +33,12 @@ local duiObj = lib.dui:new({
     height = DUI_H,
 })
 
+-- A DUI browser has no callback channel back to the resource, so readiness is a fixed
+-- grace period rather than a signal. markReady clears lastSig, so the first real set()
+-- after it re-sends whatever was dropped while the page was still loading.
 SetTimeout(2000, markReady)
 
----Run fn once the DUI page has loaded (or immediately if it already has).
+---Run fn once the DUI page is considered loaded (or immediately if it already is).
 ---@param fn fun()
 function ebox.onReady(fn)
     if ready then fn() else readyCallbacks[#readyCallbacks + 1] = fn end

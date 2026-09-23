@@ -11,10 +11,6 @@ author 'Oxide Studios'
 version '1.0.0'
 description 'Third-eye targeting with look-based interaction, drop-in for ox_target and qb-target'
 
-escrow_ignore {
-    '**/**.*',
-}
-
 -- Manifest
 ui_page 'web/build/index.html'
 

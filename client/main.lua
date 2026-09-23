@@ -38,6 +38,7 @@ local IsPlayerFreeAiming = IsPlayerFreeAiming
 local getModelDims = world.getModelDims
 local getOptionAnchor = world.getOptionAnchor
 local drawMarker = world.drawMarker
+local raycastFromCamera = world.raycastFromCamera
 
 -- Settings (see client/config.lua).
 local oldMode = config.targetMode == 'old'
@@ -48,6 +49,7 @@ local interactControl = config.interactControl
 local maxDistance = config.maxDistance
 local focusRadiusSq = config.focusRadius * config.focusRadius
 local objectProbeTolerance = config.objectProbeTolerance
+local targetOwnVehicle = config.targetOwnVehicle
 local hideCrosshairWhileAiming = config.hideCrosshairWhileAiming
 local debug = config.debug
 local themeColor = config.themeColor
@@ -76,7 +78,8 @@ local function sendTheme(background, color)
     ebox.setTheme(data)
 end
 
--- Push the theme to the DUI once it has actually loaded (no fixed delay).
+-- Push the theme once the DUI is considered loaded. A DUI page has no callback bridge
+-- back to the resource, so "loaded" is a fixed delay (see client/utils/dui.lua).
 ebox.onReady(sendTheme)
 
 -- Shared state ----------------------------------------------------------------
@@ -413,9 +416,18 @@ end
 -- Build the list of nearby interactable locations -----------------------------
 ---@param playerCoords vector3
 local function rebuildLocations(playerCoords)
-    local hit, entityHit, endCoords = lib.raycast.fromCamera(511, 4, 20)
+    -- Exclude the vehicle the player is sitting in: from the inside the camera ray lands
+    -- on its own bodywork, so it would hold the crosshair for as long as they drive.
+    local ignoreEntity = (not targetOwnVehicle and cache.vehicle) or cache.ped
+
+    local hit, entityHit, endCoords = raycastFromCamera(511, 20, ignoreEntity)
     entityHit = hit and entityHit or 0
     endCoords = endCoords or playerCoords
+
+    -- A shapetest can only exclude one entity. Once that slot is spent on the vehicle,
+    -- the player's own ped becomes hittable through the windscreen.
+    if entityHit == cache.ped then entityHit = 0 end
+
     local distance = #(playerCoords - endCoords)
     local entityType, entityModel = 0, 0
 
@@ -428,7 +440,7 @@ local function rebuildLocations(playerCoords)
     end
 
     if objectProbeTolerance > 0 and entityHit > 0 and entityType == 0 then
-        local oHit, oEnt, oCoords = lib.raycast.fromCamera(16, 4, 20)
+        local oHit, oEnt, oCoords = raycastFromCamera(16, 20, ignoreEntity)
 
         if oHit and oEnt and oEnt > 0 then
             local oCoordsValid = oCoords or endCoords
@@ -530,6 +542,7 @@ local function closeMenu()
     currentMenu = nil
     table.wipe(menuHistory)
     state.setNuiFocus(false)
+    state.setActive(false)
     sendNui('closeMenu')
 end
 
@@ -542,6 +555,7 @@ local function openMenu(loc)
     table.wipe(menuHistory)
 
     state.setNuiFocus(true, true)
+    state.setActive(true)
     sendNui('clearTargets')
     sendNui('openMenu', {
         title = locale('interact'),
@@ -549,11 +563,15 @@ local function openMenu(loc)
     })
 end
 
-local function refreshMenu()
+---Re-send the open menu's option list. `title` is only passed when the menu had no
+---header yet (a single option promoted into a menu); a nil title keeps the current one.
+---@param title? string
+local function refreshMenu(title)
     if not menuOpen or not menuTarget then return end
 
     local opts = collectOptions(menuTarget)
     sendNui('openMenu', {
+        title = title,
         options = opts,
         keepPosition = true,
     })
@@ -583,6 +601,7 @@ local function openGlobalMenu()
     table.wipe(menuHistory)
 
     state.setNuiFocus(true, true)
+    state.setActive(true)
     sendNui('clearTargets')
     sendNui('openMenu', { title = locale('open_global_menu'), options = opts })
 end
@@ -641,7 +660,9 @@ local function runOption(ref)
         menuHistory[#menuHistory + 1] = currentMenu
         currentMenu = option.openMenu ~= 'home' and option.openMenu or nil
 
-        if not menuOpen then
+        local promoted = not menuOpen
+
+        if promoted then
             -- A single-option target whose option opens a menu: promote to a menu view.
             menuTarget = ref.zoneIndex and { zoneIndex = ref.zoneIndex, dist = currentTarget.distance, coords = currentTarget.coords }
                 or {
@@ -653,9 +674,13 @@ local function runOption(ref)
                 }
             menuOpen = true
             state.setNuiFocus(true, true)
+            state.setActive(true)
+            sendNui('clearTargets')
         end
 
-        refreshMenu()
+        -- A promoted menu has no header yet, so it needs one; a normal sub-menu step
+        -- keeps the title it was opened with.
+        refreshMenu(promoted and locale('interact') or nil)
         return true
     end
 
@@ -696,6 +721,9 @@ lib.addKeybind({
 -- Interact handling -----------------------------------------------------------
 local holdStart
 local holdConsumed = false
+-- Location key the current hold belongs to, so a hold can't finish on a target the
+-- player has already looked away from.
+local holdKey
 
 -- Point currentTarget (and the options metatable) at the location being interacted
 -- with, so getResponse and runOption resolve against the right entity/zone -- the
@@ -764,7 +792,10 @@ local function handleInteract(loc)
     if IsControlPressed(0, interactControl) then
         if holdConsumed then return end
 
-        holdStart = holdStart or GetGameTimer()
+        if holdKey ~= loc.key then
+            holdKey = loc.key
+            holdStart = GetGameTimer()
+        end
 
         if GetGameTimer() - holdStart >= holdDuration then
             holdConsumed = true
@@ -786,6 +817,7 @@ local function handleInteract(loc)
     else
         holdStart = nil
         holdConsumed = false
+        holdKey = nil
     end
 end
 
@@ -849,7 +881,10 @@ local function render()
 
     activeKey = chosenIndex and locations[chosenIndex].key or nil
 
+    -- The progress ring only runs once handleInteract has claimed the hold for the
+    -- focused location; on a mid-hold focus switch it drops for a frame and replays.
     local effectiveHolding = IsControlPressed(0, interactControl) and not holdConsumed
+        and holdKey ~= nil and holdKey == activeKey
 
     -- Ambient markers: in-game sprite for every non-focused location, skipping any
     -- marker right behind the focused E prompt so no ring peeks out from behind it.
@@ -876,6 +911,10 @@ local function render()
 
     -- Focused E prompt (DUI drawn in-game at the target; content de-duplicated inside).
     local active = chosenIndex and locations[chosenIndex]
+
+    -- isActive(): a focused target in modern mode is the equivalent of the old eye
+    -- being up, so the exported flag answers usefully in both modes.
+    state.setActive(active and active.onScreen or false)
 
     if active and active.onScreen then
         local total = #active.options
@@ -922,6 +961,7 @@ local function stopRender()
     renderInterval = nil
     setCrosshair(false)
     ebox.set(false)
+    state.setActive(false)
     activeKey = nil
 end
 
@@ -1146,6 +1186,34 @@ local function eyeInputTick()
     end
 end
 
+-- The render loop is paused while a menu is up, so nothing else re-checks what the menu
+-- belongs to. Without this the menu (and its grabbed cursor) outlives the entity
+-- despawning, a teleport out of range, or targeting being disabled.
+---@return boolean
+local function menuTargetLost()
+    if state.isDisabled() then return true end
+
+    local target = menuTarget
+
+    if not target then return true end
+
+    local entity = target.entity
+
+    if entity and entity > 0 and not DoesEntityExist(entity) then return true end
+    if not target.coords then return false end
+
+    local playerCoords = GetEntityCoords(cache.ped)
+    local zone = target.zoneIndex and nearbyZones[target.zoneIndex]
+
+    -- A zone's coords are its centre, which can sit well outside the player's reach on a
+    -- large polygon, so containment is the real test there.
+    if zone and zone:contains(playerCoords) then return false end
+
+    -- An option may declare a reach longer than maxDistance; the distance the menu was
+    -- opened at is the honest floor.
+    return #(playerCoords - target.coords) > math.max(maxDistance, target.dist or 0) + 2
+end
+
 -- Modern detection: rebuild the target list; the per-frame render is its own 0ms
 -- interval that only exists while there are targets.
 local function modernTick()
@@ -1156,6 +1224,8 @@ local function modernTick()
 
     if menuOpen then
         stopRender()
+
+        if menuTargetLost() then closeMenu() end
     elseif not state.isDisabled() and not IsPauseMenuActive() and not lib.progressActive() then
         locations = rebuildLocations(GetEntityCoords(cache.ped))
 
@@ -1173,16 +1243,6 @@ end
 -- Mode lifecycle: each mode owns its interval(s); switching clears one set and starts
 -- the other. Assigned to the forward-declared upvalues so setMode can drive them.
 local modernInterval, eyeDetectInterval, eyeInputInterval
-
-local function startMode()
-    if oldMode then
-        eyeShown = false
-        eyeDetectInterval = SetInterval(eyeDetectTick, checkInterval)
-        eyeInputInterval = SetInterval(eyeInputTick, 0)
-    else
-        modernInterval = SetInterval(modernTick, checkInterval)
-    end
-end
 
 local function stopMode()
     if modernInterval then
@@ -1202,15 +1262,32 @@ local function stopMode()
         eyeShown = false
         sendNui('eyeActive', false)
     end
+    -- stopRender() bails early when no render interval is up, so clear the exported
+    -- active flag here too; otherwise a mode switch can strand it at true.
+    state.setActive(false)
     eyeHasTarget = false
     lastEyeSig = nil
     locations = {}
 end
 
+-- Idempotent: the boot timer below and the NUI restoring a saved mode both call this,
+-- and whichever loses the race would otherwise leave an orphaned, unstoppable interval.
+local function startMode()
+    stopMode()
+
+    if oldMode then
+        eyeDetectInterval = SetInterval(eyeDetectTick, checkInterval)
+        eyeInputInterval = SetInterval(eyeInputTick, 0)
+    else
+        modernInterval = SetInterval(modernTick, checkInterval)
+    end
+end
+
 SetTimeout(500, startMode)
 
 -- Settings menu (/target) ------------------------------------------------------
--- Switches the targeting mode live and persists the choice per-player (KVP).
+-- Switches the targeting mode live. The UI stores the choice in localStorage and
+-- replays it through setTargetMode on the next load.
 ---@param mode 'old' | 'modern'
 local function setMode(mode)
     local wantOld = mode == 'old'
@@ -1273,6 +1350,39 @@ end)
 
 RegisterCommand(config.settingsCommand, function() openSettings() end, false)
 TriggerEvent('chat:addSuggestion', '/' .. config.settingsCommand, locale('open_settings'))
+
+-- disableTargeting has to bite on the frame it is called. The detection loops only check
+-- isDisabled() every checkInterval, which is long enough for a minigame to open with the
+-- prompt still drawn over it -- and for the interact key to fire an option underneath it.
+state.onDisabledChanged(function(disabled)
+    if not disabled then return end
+
+    closeMenu()
+    closeSettings()
+    stopRender()
+
+    oldEyeActive = false
+    locations = {}
+    holdStart = nil
+    holdConsumed = false
+    holdKey = nil
+
+    if eyeShown then
+        eyeShown = false
+        sendNui('eyeActive', false)
+    end
+
+    eyeHasTarget = false
+    lastEyeSig = nil
+
+    setCrosshair(false)
+    ebox.set(false)
+    state.setActive(false)
+
+    -- Only release focus this resource took. NUI focus is global, so grabbing it back
+    -- from whatever is disabling us would break the very UI that asked.
+    if state.isNuiFocused() then state.setNuiFocus(false, false) end
+end)
 
 if debug then
     CreateThread(function()

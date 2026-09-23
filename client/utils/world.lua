@@ -12,9 +12,48 @@ local GetOffsetFromEntityInWorldCoords = GetOffsetFromEntityInWorldCoords
 local SetDrawOrigin = SetDrawOrigin
 local DrawSprite = DrawSprite
 local ClearDrawOrigin = ClearDrawOrigin
+local StartShapeTestLosProbe = StartShapeTestLosProbe
+local GetShapeTestResultIncludingMaterial = GetShapeTestResultIncludingMaterial
+local GetFinalRenderedCamCoord = GetFinalRenderedCamCoord
+local GetFinalRenderedCamRot = GetFinalRenderedCamRot
 
 function world.getTexture()
     return lib.requestStreamedTextureDict('shared'), 'emptydot_32'
+end
+
+---@param rot vector3 camera rotation in degrees
+---@return vector3 unit forward vector
+local function rotationToDirection(rot)
+    local x, z = math.rad(rot.x), math.rad(rot.z)
+    local cosX = math.abs(math.cos(x))
+
+    return vec3(-math.sin(z) * cosX, math.cos(z) * cosX, math.sin(x))
+end
+
+-- Camera raycast with a caller-chosen ignore entity. lib.raycast.fromCamera hardcodes
+-- cache.ped, so it cannot skip the vehicle the player is sitting in -- the ray then
+-- lands on your own bodywork every frame while driving.
+---@param flags number shapetest flags
+---@param distance number probe length (m)
+---@param ignoreEntity number entity handle excluded from the probe
+---@return boolean hit
+---@return number entityHit
+---@return vector3 endCoords
+function world.raycastFromCamera(flags, distance, ignoreEntity)
+    local coords = GetFinalRenderedCamCoord()
+    local destination = coords + rotationToDirection(GetFinalRenderedCamRot(2)) * distance
+    local handle = StartShapeTestLosProbe(coords.x, coords.y, coords.z, destination.x, destination.y,
+        destination.z, flags, ignoreEntity, 4)
+
+    while true do
+        Wait(0)
+
+        local retval, hit, endCoords, _, _, entityHit = GetShapeTestResultIncludingMaterial(handle)
+
+        if retval ~= 1 then
+            return hit, entityHit, endCoords
+        end
+    end
 end
 
 -- Cache model dimensions; GetModelDimensions is otherwise called every frame.

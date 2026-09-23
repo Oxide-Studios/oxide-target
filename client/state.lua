@@ -9,11 +9,10 @@ end
 
 ---@param value boolean
 function state.setActive(value)
-    isActive = value
+    -- Called every frame by the modern render loop, so only act on a real transition.
+    if isActive == value then return end
 
-    if value then
-        SendNUIMessage({ event = "visible", state = true })
-    end
+    isActive = value
 end
 
 local nuiFocus = false
@@ -35,15 +34,32 @@ function state.setNuiFocus(value, cursor, keepInput)
 end
 
 local isDisabled = false
+local disabledListeners = {}
 
 ---@return boolean
 function state.isDisabled()
     return isDisabled
 end
 
+---Run fn whenever the disabled flag flips. The detection loop only runs every
+---checkInterval, so without this a resource that disables targeting would leave the
+---prompt on screen -- and the interact key live -- for up to a quarter of a second.
+---@param fn fun(disabled: boolean)
+function state.onDisabledChanged(fn)
+    disabledListeners[#disabledListeners + 1] = fn
+end
+
 ---@param value boolean
 function state.setDisabled(value)
+    value = value and true or false
+
+    if isDisabled == value then return end
+
     isDisabled = value
+
+    for i = 1, #disabledListeners do
+        disabledListeners[i](value)
+    end
 end
 
 return state

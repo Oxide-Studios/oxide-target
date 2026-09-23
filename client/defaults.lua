@@ -58,6 +58,9 @@ end
 
 RegisterNetEvent('oxide-target:toggleEntityDoor', function(netId, door)
     local entity = NetToVeh(netId)
+
+    if entity == 0 or not DoesEntityExist(entity) then return end
+
     toggleDoor(entity, door)
 end)
 

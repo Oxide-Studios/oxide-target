@@ -27,6 +27,10 @@ return {
     -- Extra distance (m) allowed when re-probing objects the main raycast missed (type 0).
     -- Set to 0 to disable the object fallback probe entirely.
     objectProbeTolerance = convar.float('objectProbeTolerance', 1.0),
+    -- Allow the vehicle the player is sitting in to be targeted. Off by default: the
+    -- camera ray always lands on your own bodywork while driving, so every global
+    -- vehicle option would sit on screen permanently.
+    targetOwnVehicle = convar.bool('targetOwnVehicle', false),
     -- On-screen height (0..1) of the DUI E-prompt sprite.
     duiScale = convar.float('duiScale', 0.05),
     -- On-screen width (0..1) of the in-game ambient ring sprite.

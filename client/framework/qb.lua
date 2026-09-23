@@ -33,47 +33,57 @@ end)
 RegisterNetEvent('QBCore:Player:SetPlayerData', function(val)
     if source == '' then return end
 
-    playerData = val
+    playerData = val or {}
 
     if not usingOxInventory then setPlayerItems() end
 end)
+
+---@param group? table job or gang table
+---@return number
+local function gradeLevel(group)
+    return group and group.grade and group.grade.level or 0
+end
+
+---Match one group name (optionally at a minimum grade) against the player's job, gang
+---or citizen id. Every read is guarded: player data is empty until QBCore loads the
+---character, and this runs inside the un-pcalled detection scan.
+---@param name string
+---@param grade? number minimum grade level; nil matches any grade
+---@return boolean
+local function matchesGroup(name, grade)
+    if playerData.citizenid == name then return true end
+
+    local job = playerData.job
+    local gang = playerData.gang
+
+    if not grade then
+        return (job and job.name == name) or (gang and gang.name == name) or false
+    end
+
+    return (job and job.name == name and grade <= gradeLevel(job))
+        or (gang and gang.name == name and grade <= gradeLevel(gang))
+        or false
+end
 
 ---@diagnostic disable-next-line: duplicate-set-field
 function player.hasPlayerGotGroup(filter)
     local _type = type(filter)
 
     if _type == 'string' then
-        local job = playerData.job.name == filter
-        local gang = playerData.gang.name == filter
-        local citizenId = playerData.citizenid == filter
-
-        if job or gang or citizenId then
-            return true
-        end
+        return matchesGroup(filter)
     elseif _type == 'table' then
         local tabletype = table.type(filter)
 
         if tabletype == 'hash' then
             for name, grade in pairs(filter) do
-                local job = playerData.job.name == name
-                local gang = playerData.gang.name == name
-                local citizenId = playerData.citizenid == name
-
-                if job and grade <= playerData.job.grade.level or gang and grade <= playerData.gang.grade.level or citizenId then
-                    return true
-                end
+                if matchesGroup(name, grade) then return true end
             end
         elseif tabletype == 'array' then
             for i = 1, #filter do
-                local name = filter[i]
-                local job = playerData.job.name == name
-                local gang = playerData.gang.name == name
-                local citizenId = playerData.citizenid == name
-
-                if job or gang or citizenId then
-                    return true
-                end
+                if matchesGroup(filter[i]) then return true end
             end
         end
     end
+
+    return false
 end

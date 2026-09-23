@@ -1,4 +1,5 @@
 local shared = require 'client.utils.shared'
+local state = require 'client.state'
 
 local api = setmetatable({}, {
     __newindex = function(self, index, value)
@@ -407,8 +408,20 @@ local function removeResourceTargets(resource, target)
     end
 end
 
+-- Resources that currently want targeting off, held as a set rather than a single
+-- boolean. Two resources can suppress targeting at once (a minigame inside a cutscene),
+-- and whichever finishes first must not switch it back on under the other.
+---@type table<string, true>
+local disabledBy = {}
+
 ---@param resource string
 AddEventHandler('onClientResourceStop', function(resource)
+    -- A resource that stopped mid-minigame would otherwise strand targeting off forever.
+    if disabledBy[resource] then
+        disabledBy[resource] = nil
+        state.setDisabled(next(disabledBy) ~= nil)
+    end
+
     removeResourceGlobals(resource, { peds, vehicles, objects, players })
     removeResourceTargets(resource, { models, entities, localEntities })
 
@@ -427,10 +440,8 @@ local NetworkGetNetworkIdFromEntity = NetworkGetNetworkIdFromEntity
 ---@class TargetOptions
 local options_mt = {}
 options_mt.__index = options_mt
-options_mt.size = 1
 
 function options_mt:wipe()
-    options_mt.size = 1
     self.globalTarget = nil
     self.model = nil
     self.entity = nil
@@ -450,7 +461,6 @@ function options_mt:set(entity, _type, model)
     if _type == 1 and IsPedAPlayer(entity) then
         self:wipe()
         self.globalTarget = players
-        options_mt.size += 1
 
         return
     end
@@ -461,11 +471,6 @@ function options_mt:set(entity, _type, model)
     self.model = models[model]
     self.entity = netId and entities[netId] or nil
     self.localEntity = localEntities[entity]
-    options_mt.size += 1
-
-    if self.model then options_mt.size += 1 end
-    if self.entity then options_mt.size += 1 end
-    if self.localEntity then options_mt.size += 1 end
 end
 
 ---@type TargetOption[]
@@ -542,14 +547,16 @@ function api.getNearbyEntities(coords, maxDist)
     return list
 end
 
-local state = require 'client.state'
+---Hide targeting and stop it responding to the interact key. Takes effect immediately,
+---not on the next detection pass, so it is safe to call as a minigame opens.
+---@param value boolean true to suppress targeting, false to release this resource's hold
+---@param resource? string the holder; defaults to the calling resource
+function api.disableTargeting(value, resource)
+    resource = resource or GetInvokingResource() or cache.resource
 
-function api.disableTargeting(value)
-    if value then
-        state.setActive(false)
-    end
+    disabledBy[resource] = value and true or nil
 
-    state.setDisabled(value)
+    state.setDisabled(next(disabledBy) ~= nil)
 end
 
 function api.isActive()
