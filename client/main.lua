@@ -365,10 +365,13 @@ local function collectEntityRings(result, entity, entityType, model, hideCoords,
 
                 if not shouldHide(option, distance, hideCoords, entity, entityType, model) then
                     local anchor = getOptionAnchor(option, entity, model)
+                    -- Grouped by where the anchor sits on the entity, not in the world: the
+                    -- key is what a hold is tied to, so a walking ped must keep the same one.
+                    local rel = GetOffsetFromEntityGivenWorldCoords(entity, anchor.x, anchor.y, anchor.z)
                     local gkey = ('%s:%d:%d:%d'):format(entity,
-                        math.floor(anchor.x / 0.25),
-                        math.floor(anchor.y / 0.25),
-                        math.floor(anchor.z / 0.25))
+                        math.floor(rel.x / 0.25 + 0.5),
+                        math.floor(rel.y / 0.25 + 0.5),
+                        math.floor(rel.z / 0.25 + 0.5))
                     local g = groups[gkey]
 
                     if not g then
