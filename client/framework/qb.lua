@@ -4,7 +4,9 @@ local success, result = pcall(function()
     return QBCore.Functions.GetPlayerData()
 end)
 
-local playerData = success and result or {}
+-- QBCore keeps the last character's data after logout, so a restart during character
+-- selection must not pick it up.
+local playerData = success and LocalPlayer.state.isLoggedIn ~= false and result or {}
 local player = require 'client.utils.player'
 local shared = require 'client.utils.shared'
 local playerItems = player.getItems()
@@ -30,12 +32,29 @@ AddEventHandler('QBCore:Client:OnPlayerLoaded', function()
     if not usingOxInventory then setPlayerItems() end
 end)
 
+RegisterNetEvent('QBCore:Client:OnPlayerUnload', function()
+    playerData = {}
+
+    if not usingOxInventory then table.wipe(playerItems) end
+end)
+
 RegisterNetEvent('QBCore:Player:SetPlayerData', function(val)
     if source == '' then return end
 
     playerData = val or {}
 
     if not usingOxInventory then setPlayerItems() end
+end)
+
+-- SetJob, SetGang, duty changes and qb-inventory send only the changed field. The player
+-- object outlives the unload by a moment, so a push without a loaded character is the
+-- old character's and is dropped.
+RegisterNetEvent('QBCore:Player:UpdatePlayerDataField', function(key, val)
+    if source == '' or not key or not playerData.citizenid then return end
+
+    playerData[key] = val
+
+    if key == 'items' and not usingOxInventory then setPlayerItems() end
 end)
 
 ---@param group? table job or gang table

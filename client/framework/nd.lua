@@ -3,12 +3,16 @@ local NDCore = exports["ND_Core"]
 local playerGroups = NDCore:getPlayer()?.groups or {}
 
 RegisterNetEvent("ND:characterLoaded", function(data)
-    playerGroups = data.groups
+    playerGroups = data.groups or {}
 end)
 
 RegisterNetEvent("ND:updateCharacter", function(data)
     if source == '' then return end
     playerGroups = data.groups or {}
+end)
+
+RegisterNetEvent("ND:characterUnloaded", function()
+    playerGroups = {}
 end)
 
 local player = require 'client.utils.player'

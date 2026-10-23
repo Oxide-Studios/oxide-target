@@ -37,6 +37,11 @@ RegisterNetEvent('esx:playerLoaded', function(data)
     setPlayerData(data)
 end)
 
+RegisterNetEvent('esx:onPlayerLogout', function()
+    if source == '' then return end
+    setPlayerData({})
+end)
+
 RegisterNetEvent('esx:setJob', function(job)
     if source == '' then return end
     playerGroups.job = job
