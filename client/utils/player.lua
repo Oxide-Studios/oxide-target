@@ -95,6 +95,8 @@ local function loadInventory()
 
     AddEventHandler('ox_inventory:updateInventory', resetItems)
     RegisterNetEvent('QBCore:Client:OnPlayerUnload', resetItems)
+    RegisterNetEvent('ND:characterUnloaded', resetItems)
+    RegisterNetEvent('ox:playerLogout', resetItems)
 
     -- ox_inventory's Qbox bridge logs out on this change, not on the unload event.
     AddStateBagChangeHandler('isLoggedIn', ('player:%s'):format(cache.serverId), function(_, _, value)
