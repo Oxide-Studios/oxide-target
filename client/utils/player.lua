@@ -73,15 +73,32 @@ local function loadInventory()
 
     inventoryLoaded = true
 
+    -- GetItemCount returns 0 while no inventory is loaded. Search waits for the load
+    -- instead, holding the scan that asked until then.
     setmetatable(playerItems, {
         __index = function(self, index)
-            self[index] = exports.ox_inventory:Search('count', index) or 0
+            self[index] = exports.ox_inventory:GetItemCount(index) or 0
             return self[index]
         end
     })
 
     AddEventHandler('ox_inventory:itemCount', function(name, count)
         playerItems[name] = count
+    end)
+
+    -- ox_inventory zeroes its counts on logout and fills the next character's on load
+    -- without sending itemCount, so the cache is dropped on both. updateInventory fires
+    -- after the load and after every later change.
+    local function resetItems()
+        table.wipe(playerItems)
+    end
+
+    AddEventHandler('ox_inventory:updateInventory', resetItems)
+    RegisterNetEvent('QBCore:Client:OnPlayerUnload', resetItems)
+
+    -- ox_inventory's Qbox bridge logs out on this change, not on the unload event.
+    AddStateBagChangeHandler('isLoggedIn', ('player:%s'):format(cache.serverId), function(_, _, value)
+        if not value then resetItems() end
     end)
 
     return true
