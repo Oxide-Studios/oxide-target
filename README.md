@@ -23,8 +23,8 @@ replace either (or both) with no changes to your other scripts.
 ## Installation
 
 Download `oxide-target.zip` from the [latest release](../../releases/latest) and drop the
-folder into your resources. Requires [ox_lib](https://github.com/overextended/ox_lib),
-started before oxide-target.
+folder into your resources. Requires [ox_lib](https://github.com/overextended/ox_lib) 3.37.1 or
+newer, started before oxide-target.
 
 ```cfg
 ensure ox_lib
