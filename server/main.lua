@@ -2,6 +2,9 @@ if not lib.checkDependency('ox_lib', '3.37.1', true) then return end
 
 ---@type table<number, EntityInterface>
 local entityStates = {}
+-- Network ids whose tracked entity is gone while the game already gave the id to another one.
+---@type table<number, true>
+local reusedIds = {}
 
 -- Both net events below are relays driven by a client's own targeting UI, so any client
 -- can reach them with any arguments. Each request is bounded instead: the entity has to
@@ -76,18 +79,22 @@ RegisterNetEvent('oxide-target:setEntityHasOptions', function(netId)
     local src = source
 
     if type(netId) ~= 'number' then return end
-    -- Already tracked: a no-op that must not cost the caller a token. The flag is global,
-    -- so the first client to register an entity settles it for everyone.
-    if entityStates[netId] then return end
-    if not takeRegisterToken(src) then return end
 
     local entityId = NetworkGetEntityFromNetworkId(netId)
+    local tracked = entityStates[netId]
 
+    -- Already tracked: a no-op that must not cost the caller a token. The flag is global,
+    -- so the first client to register an entity settles it for everyone. A network id the
+    -- game has since given to a new entity (a vehicle respawned in its place) is tracked
+    -- again, or the sweep below would drop the new entity's options with the old one's.
+    if tracked and tracked.__data == entityId then return end
+    if not takeRegisterToken(src) then return end
     if entityId == 0 or not DoesEntityExist(entityId) then return end
 
     local entity = Entity(entityId)
     entity.state.hasTargetOptions = true
     entityStates[netId] = entity
+    reusedIds[netId] = nil
 end)
 
 ---@param netId number
@@ -124,10 +131,23 @@ CreateThread(function()
 
         for netId, entity in pairs(entityStates) do
             if not DoesEntityExist(entity.__data) or not entity.state.hasTargetOptions then
-                entityStates[netId] = nil
-                num += 1
+                local current = NetworkGetEntityFromNetworkId(netId)
+                local reused = current ~= 0 and current ~= entity.__data and DoesEntityExist(current)
 
-                arr[num] = netId
+                if reused and Entity(current).state.hasTargetOptions then
+                    entityStates[netId] = Entity(current)
+                    reusedIds[netId] = nil
+                elseif reused and not reusedIds[netId] then
+                    -- The new entity's registration can still be on its way: give it one
+                    -- sweep before its options are dropped with the old entity's.
+                    reusedIds[netId] = true
+                else
+                    entityStates[netId] = nil
+                    reusedIds[netId] = nil
+                    num += 1
+
+                    arr[num] = netId
+                end
             end
         end
 
