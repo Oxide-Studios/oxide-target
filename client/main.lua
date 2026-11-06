@@ -87,6 +87,15 @@ local currentTarget = {}
 local currentMenu
 local menuHistory = {}
 local nearbyZones = {}
+
+-- ox_lib rebuilds its nearby-zone list every 300 ms and keeps a removed zone in it until then.
+-- Reading only zones ox_lib still holds stops a removed zone's options from showing or running,
+-- and its canInteract from being called after the resource that registered it has stopped.
+---@param zone? table
+---@return table?
+local function liveZone(zone)
+    return zone and Zones and Zones[zone.id] == zone and zone or nil
+end
 local locations = {}
 local lastEntity = 0
 local activeKey -- persisted focus key (for hysteresis)
@@ -257,9 +266,9 @@ local function collectOptions(target)
         end
 
         for zi = 1, #nearbyZones do
-            local zone = nearbyZones[zi]
+            local zone = liveZone(nearbyZones[zi])
 
-            if zone.options and zone:contains(target.coords) then
+            if zone and zone.options and zone:contains(target.coords) then
                 for i = 1, #zone.options do
                     local option = zone.options[i]
 
@@ -277,7 +286,7 @@ local function collectOptions(target)
             end
         end
     elseif target.zoneIndex then
-        local zone = nearbyZones[target.zoneIndex]
+        local zone = liveZone(nearbyZones[target.zoneIndex])
 
         if zone then
             for i = 1, #zone.options do
@@ -507,7 +516,7 @@ local function rebuildLocations(playerCoords)
         for i = 1, #zones do
             local zone = zones[i]
 
-            if zone.options then
+            if zone.options and liveZone(zone) then
                 local inside = zone:contains(playerCoords)
                 local zdist = inside and 0 or #(playerCoords - zone.coords)
 
@@ -647,7 +656,7 @@ local function runOption(ref)
         return true
     end
 
-    local zone = ref.zoneIndex and nearbyZones[ref.zoneIndex]
+    local zone = ref.zoneIndex and liveZone(nearbyZones[ref.zoneIndex])
     ---@type TargetOption?
     local option = zone and zone.options[ref.optionIndex]
         or (ref.typeKey and options[ref.typeKey] and options[ref.typeKey][ref.optionIndex])
@@ -736,7 +745,7 @@ local function setContext(loc)
     local t = loc.target
 
     if t.zoneIndex then
-        local zone = nearbyZones[t.zoneIndex]
+        local zone = liveZone(nearbyZones[t.zoneIndex])
         currentTarget.entity = t.entity or 0
         currentTarget.coords = t.coords
         currentTarget.distance = loc.dist
@@ -1035,9 +1044,9 @@ local function collectEyeOptions()
 
     -- Zones the crosshair point falls inside.
     for zi = 1, #nearbyZones do
-        local zone = nearbyZones[zi]
+        local zone = liveZone(nearbyZones[zi])
 
-        if zone.options and zone:contains(currentTarget.coords) then
+        if zone and zone.options and zone:contains(currentTarget.coords) then
             for i = 1, #zone.options do
                 local option = zone.options[i]
 
@@ -1079,7 +1088,7 @@ local runEyeOption = function(ref)
         return
     end
 
-    local zone = ref.zoneIndex and nearbyZones[ref.zoneIndex]
+    local zone = ref.zoneIndex and liveZone(nearbyZones[ref.zoneIndex])
     ---@type TargetOption?
     local option = zone and zone.options[ref.optionIndex]
         or (ref.typeKey and options[ref.typeKey] and options[ref.typeKey][ref.optionIndex])
@@ -1207,6 +1216,8 @@ local function menuTargetLost()
 
     local playerCoords = GetEntityCoords(cache.ped)
     local zone = target.zoneIndex and nearbyZones[target.zoneIndex]
+
+    if target.zoneIndex and not liveZone(zone) then return true end
 
     -- A zone's coords are its centre, which can sit well outside the player's reach on a
     -- large polygon, so containment is the real test there.
