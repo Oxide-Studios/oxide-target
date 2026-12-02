@@ -8,7 +8,7 @@ game 'gta5'
 -- Resource Information
 name 'oxide-target'
 author 'Oxide Studios'
-version '1.0.1'
+version '1.0.2'
 description 'Third-eye targeting with look-based interaction, drop-in for ox_target and qb-target'
 
 -- Manifest
